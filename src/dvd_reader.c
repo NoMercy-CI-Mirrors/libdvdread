@@ -443,12 +443,38 @@ static dvd_reader_t *DVDOpenCommon( void *priv,
   {
     ctx->fs = fs;
     dvdinput_setup_builtin(ctx, &ctx->logcb);
-    /* DVDOpenFiles only opens a directory tree, so reject anything else */
-    if( ctx->fs->stat( ctx->fs, ppath, &fileinfo ) < 0 ||
-        ( fileinfo.st_mode & DVD_S_IFMT ) != DVD_S_IFDIR )
+    if( ctx->fs->stat( ctx->fs, ppath, &fileinfo ) < 0 )
     {
       free(ctx);
       return NULL;
+    }
+    /* If the path is not a directory, assume it is a disk image file. */
+    if ( ( fileinfo.st_mode & DVD_S_IFMT ) != DVD_S_IFDIR )
+    {
+      ctx->rd = DVDOpenImageFile( ctx, ppath, NULL, 0 );
+      if(!ctx->rd)
+      {
+        free(ctx);
+        return NULL;
+      }
+
+      /* detect the disc type from the directory layout like DVDProbeType does */
+      /* check for ifos */
+      uint32_t HAS_AUDIO_TS = 0, HAS_VIDEO_TS = 0, HAS_DVD_RTAV = 0;
+      UDFFindFile( ctx, "/AUDIO_TS/AUDIO_TS.IFO", &HAS_AUDIO_TS );
+      UDFFindFile( ctx, "/DVD_RTAV/VR_MANGR.IFO", &HAS_DVD_RTAV );
+      UDFFindFile( ctx, "/VIDEO_TS/VIDEO_TS.IFO", &HAS_VIDEO_TS );
+
+      /* if the disc only has dvd-a, play that.
+      * if the disc has dvd-vr, play that
+      * otherwise default to dvd-v */
+      if ( HAS_AUDIO_TS && !HAS_VIDEO_TS )
+        ctx->dvd_type = DVD_A;
+      else if ( HAS_DVD_RTAV )
+        ctx->dvd_type = DVD_VR;
+      else
+        ctx->dvd_type = DVD_V;
+      return ctx;
     }
     ctx->rd = DVDOpenPath(ppath);
     if (!ctx->rd)
