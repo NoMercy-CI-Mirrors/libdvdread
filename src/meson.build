@@ -32,6 +32,12 @@ else
     api_export_flags = ['-DDVDREAD_API_EXPORT']
 endif
 
+# Keep the existing DLL export ordinals when adding the still-picture reader.
+windows_exports = {}
+if host_machine.system() == 'windows' and get_option('default_library') != 'static'
+    windows_exports = {'vs_module_defs': 'dvdread.def'}
+endif
+
 # The final libdvdread library
 libdvdread = library('dvdread', dvdread_src,
     include_directories: dvdread_inc_dirs,
@@ -43,6 +49,7 @@ libdvdread = library('dvdread', dvdread_src,
     gnu_symbol_visibility: 'hidden',
     version: dvdread_soname_version,
     install: true,
+    kwargs: windows_exports,
 )
 
 # Make the library usable as a dependency in this and other projects
