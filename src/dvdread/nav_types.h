@@ -43,10 +43,6 @@
 /* Remove this */
 #define DSI_START_BYTE 1031
 
-#if PRAGMA_PACK
-#pragma pack(push, 1)
-#endif
-
 /**
  * PCI General Information
  */
@@ -112,12 +108,6 @@ typedef struct {
   uint32_t btn_coli[3][2];  /**< [button color number-1][select:0/action:1] */
 } ATTRIBUTE_PACKED btn_colit_t;
 
-/* btni_t, hli_t and pci_t are not read as packed structures but bit by bit
- * in navRead_PCI(), they must not be packed */
-#if PRAGMA_PACK
-#pragma pack(pop)
-#endif
-
 /**
  * Button Information
  *
@@ -145,7 +135,7 @@ typedef struct {
   unsigned int zero6            : 2;  /**< reserved */
   unsigned int right            : 6;  /**< button index when pressing right */
   vm_cmd_t cmd;
-} btni_t;
+} ATTRIBUTE_PACKED btni_t;
 
 /**
  * Highlight Information
@@ -154,7 +144,7 @@ typedef struct {
   hl_gi_t     hl_gi;
   btn_colit_t btn_colit;
   btni_t      btnit[36];
-} hli_t;
+} ATTRIBUTE_PACKED hli_t;
 
 /**
  * PCI packet
@@ -164,11 +154,7 @@ typedef struct {
   nsml_agli_t nsml_agli;
   hli_t       hli;
   uint8_t     zero1[189];
-} pci_t;
-
-#if PRAGMA_PACK
-#pragma pack(push, 1)
-#endif
+} ATTRIBUTE_PACKED pci_t;
 
 
 
@@ -258,7 +244,7 @@ typedef struct {
 
 
 #if PRAGMA_PACK
-#pragma pack(pop)
+#pragma pack()
 #endif
 
 #endif /* LIBDVDREAD_NAV_TYPES_H */
