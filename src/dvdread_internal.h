@@ -80,6 +80,9 @@ struct ifo_handle_private_s
     ifo_handle_t handle;
     dvd_reader_t *ctx;
     dvd_file_t *file;
+    uint32_t amg_title_sectors[2];
+    uint32_t amgm_pgci_ut_sector;
+    uint32_t amg_txtdt_mgi_sector;
 };
 
 enum TagIdentifier {

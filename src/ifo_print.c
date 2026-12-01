@@ -511,12 +511,9 @@ void ifoPrint_AMGI_MAT(amgi_mat_t *amgi_mat) {
   printf("Audio_SV ifo relative pointer: %08x\n", amgi_mat->audio_sv_ifo_relative_p);
   printf("VMG Number of title sets: %i\n", amgi_mat->vmg_nr_of_title_sets);
   printf("AMG Number of title sets: %i\n", amgi_mat->amg_nr_of_title_sets);
-  printf("Provider ID: %.32s\n", amgi_mat->provider_identifier);
+  printf("Provider ID: %.32s\n", (const char *)amgi_mat->unknown_2);
   printf("End byte address: %08x\n", amgi_mat->amg_end_byte_address);
-  printf("Start sector of AMGM_VOBS: %08x\n", amgi_mat->amgm_vobs_sa);
-  printf("Start sector of ATT_SRPT: %08x\n", amgi_mat->att_srpt_sa);
-  printf("Start sector of AOTT_SRPT: %08x\n", amgi_mat->aott_srpt_sa);
-  printf("Start sector of AMGM_PGCI_UT: %08x\n", amgi_mat->amgm_pgci_ut_sa);
+  printf("AMG Number of zones: %i\n", amgi_mat->amg_nr_of_zones);
   printf("Last sector of audio system space: %02x\n", amgi_mat->last_sector_audio_sys_space);
 
 }
@@ -646,18 +643,26 @@ static void ifo_print_atsi_records(atsi_record_t *records){
 
 static void ifo_print_downmix_coefficients(downmix_coeff_t *downmix_coefficients) {
   for (int i = 0; i < DOWNMIX_COEFF_MAX_SIZE; i++) {
-    const downmix_coeff_t *t = &downmix_coefficients[i];
-    int used = 0;
+    printf("DOWNMIX COEFFICIENTS:\n");
 
-    for (int ch = 0; ch < 8; ch++)
-      used |= t->dm_coef[ch].left | t->dm_coef[ch].right;
-    if (!used)
-      continue;
+    printf("Lf_left, Lf_right: %02x, %02x\n ",
+           downmix_coefficients[i].Lf_left, downmix_coefficients[i].Lf_right);
 
-    printf("Downmix coefficient table %d (left/right gain codes):", i);
-    for (int ch = 0; ch < 8; ch++)
-      printf(" %02x/%02x", t->dm_coef[ch].left, t->dm_coef[ch].right);
-    printf("\n");
+    printf("Rf_left, Rf_right: %02x, %02x\n ",
+           downmix_coefficients[i].Rf_left, downmix_coefficients[i].Rf_right);
+
+    printf("C_left, C_right: %02x, %02x\n ",
+           downmix_coefficients[i].C_left, downmix_coefficients[i].C_right);
+
+    printf("LFE_left, LFE_right: %02x, %02x\n ",
+           downmix_coefficients[i].LFE_left, downmix_coefficients[i].LFE_right);
+
+    printf("Ls_left, Ls_right: %02x, %02x\n ",
+           downmix_coefficients[i].Ls_left, downmix_coefficients[i].Ls_right);
+
+    printf("Rs_left, Rs_right: %02x, %02x\n ",
+           downmix_coefficients[i].Rs_left, downmix_coefficients[i].Rs_right);
+
   }
 }
 
@@ -714,7 +719,7 @@ void ifoPrint_ATSI_MAT(atsi_mat_t *atsi_mat) {
          atsi_mat->specification_version>>4,
          atsi_mat->specification_version&0xf);
   printf("End byte of ATSI_MAT: %08x\n", atsi_mat->atsi_last_byte);
-  printf("Start sector of linked VTS (VTS_SA): %08x\n", atsi_mat->vts_sa);
+  printf("Start sector of linked VTS (VTS_SA): %08x\n", atsi_mat->vtsm_vobs);
   printf("Start sector of ATST_AOBS: %08x\n", atsi_mat->atst_aobs);
   printf("Start sector of VTS_PTT_SRPT: %08x\n", atsi_mat->vts_ptt_srpt);
   printf("Start sector of ATS_PCGI_UT:    %08x\n", atsi_mat->ats_pgci_ut);

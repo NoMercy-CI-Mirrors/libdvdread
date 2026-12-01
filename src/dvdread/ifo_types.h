@@ -28,9 +28,15 @@
 
 #undef ATTRIBUTE_PACKED
 
-#if defined(__GNUC__) || defined(__clang__)
-# define ATTRIBUTE_PACKED __attribute__ ((packed))
-# define PRAGMA_PACK 0
+#if defined(__GNUC__)
+# if __GNUC__ > 2 || (__GNUC__ == 2 && __GNUC_MINOR__ >= 95)
+#  if (__GNUC__ > 3 || (__GNUC__ == 3 && __GNUC_MINOR__ >= 4)) && !defined(__clang__)
+#   define ATTRIBUTE_PACKED __attribute__ ((packed,gcc_struct))
+#  else
+#   define ATTRIBUTE_PACKED __attribute__ ((packed))
+#  endif
+#  define PRAGMA_PACK 0
+# endif
 #endif
 
 #if !defined(ATTRIBUTE_PACKED)
@@ -39,7 +45,7 @@
 #endif
 
 #if PRAGMA_PACK
-#pragma pack(push, 1)
+#pragma pack(1)
 #endif
 
 
@@ -480,7 +486,8 @@ typedef struct {
  *   Left_out  = sum over the channels of coef ch.left  * ch
  *   Right_out = sum over the channels of coef ch.right * ch
  *
- * The pairs follow the channels of the stream, given by the channel group
+ * The disc stores up to eight pairs. This public type holds the six pairs
+ * of a 5.1 layout. Disc pairs follow stream order, given by the channel group
  * assignment of the audio attribute, except that the LFE is ordered last:
  * a 5.1 track uses Lf, Rf, C, Ls, Rs, LFE. Pairs past the channel count
  * are zero. A coefficient is a gain code: 0.2 dB per step from 0 dB at
@@ -490,13 +497,25 @@ typedef struct {
  * mix instead.
  */
 typedef struct {
+  /* it seems each entry is started and ended with padding */
   uint16_t zero_1;
-  struct ATTRIBUTE_PACKED {
-    uint8_t left;
-    uint8_t right;
-  } dm_coef[8]; /* one pair per audio channel of the stream */
+  /* each coefficient corresponds to stereo side for a channel in 5.1 */
+  uint8_t Lf_left;
+  uint8_t Lf_right;
+  uint8_t Rf_left;
+  uint8_t Rf_right;
+  uint8_t C_left;
+  uint8_t C_right;
+  uint8_t LFE_left;
+  uint8_t LFE_right;
+  uint8_t Ls_left;
+  uint8_t Ls_right;
+  uint8_t Rs_left;
+  uint8_t Rs_right;
+
+  uint16_t zero_2;
 } ATTRIBUTE_PACKED downmix_coeff_t;
-#define DOWNMIX_COEFF_SIZE 18U
+#define DOWNMIX_COEFF_SIZE 16U
 
 
 /**
@@ -536,7 +555,7 @@ typedef struct {
    * nibble per channel group, 0xf when there is no second group */
   uint8_t  bit_depth;          /* quantization: 0 16-bit, 1 20-bit, 2 24-bit */
   uint8_t  sampling_rate;      /* 0 48 kHz, 8 44.1 kHz, +1 and +2 double it */
-  uint8_t  channel_assignment; /* channel layout code, 0 to 20 */
+  uint8_t  nr_channels;       /* channel layout code, 0 to 20 */
   /* some DVD's made with authoring software keep downmix coefficients here:
    * bytes 4 to 15 then hold six left/right gain code pairs as in the
    * ATSI_MAT tables */
@@ -550,8 +569,7 @@ typedef struct {
 typedef struct {
   char           samg_identifier[12];
   uint16_t       nr_chapters;
-  uint8_t        unknown_1;             /* 0, 2 and 3 seen, not the volume number */
-  uint8_t        specification_version; /* 0x12, a few discs write zero */
+  uint16_t       specification_version; /* version in the low byte */
   samg_chapter_t *samg_chapters;
 } ATTRIBUTE_PACKED samg_mat_t;
 #define SAMG_MAT_SIZE 16U
@@ -565,7 +583,7 @@ typedef struct {
 /**
  * The album menu
  *
- * The menu pages are program chains in the table at amgm_pgci_ut_sa and their
+ * The menu pages are program chains in AMGM_PGCI_UT and their
  * video sits in AUDIO_TS.VOB. A page addresses its cells from the start of
  * that file, and the first sector of a cell holds the nav pack with the
  * buttons, as on a DVD-Video menu.
@@ -582,7 +600,7 @@ typedef struct {
  * and its track buttons then reach only that track's group. A page backed by
  * video cannot be active, may loop, and shows its buttons late.
  *
- * The page names come from the text data manager at txtdt_mgi_sa when the
+ * The page names come from the text data manager when the
  * disc has one.
  */
 
@@ -600,36 +618,34 @@ typedef struct {
   uint16_t amg_this_volume_nr;
   uint8_t  disc_side;
   uint8_t  zero_3[4];
-  uint8_t  autoplay;        /* when zero the player shows the top menu once the
-                               disc is in, otherwise it starts the first track */
+  uint8_t  autoplay;
   uint32_t audio_sv_ifo_relative_p;
   uint16_t unknown_1; /* some discs have a value here, undocumented in DVD-Audio specs */
   uint8_t  zero_4[8];
   uint8_t  vmg_nr_of_title_sets;  /* Number of video titlesets in audio zone. */
   uint8_t  amg_nr_of_title_sets;  /* Number of audio titlesets in audio zone. */
-  char     provider_identifier[32];
+  uint8_t  unknown_2[32]; /* may be set to zeros */
   uint8_t  unknown_3[8]; /* may be set to zeros */
   uint8_t  zero_5[24];  
   uint32_t amg_end_byte_address;
   uint8_t  unknown_4[4]; /* may be set to zeros */
   uint8_t  zero_6[56];
-  uint32_t amgm_vobs_sa;    /* start sector of the menu AMGM_VOBS; zero without a menu */
-  uint32_t att_srpt_sa;     /* start sector of the audio title SRPT */
-  uint32_t aott_srpt_sa;    /* start sector of the audio only title SRPT */
-  uint32_t amgm_pgci_ut_sa; /* start sector of the menu PGCI unit table */
-  uint8_t  zero_9[4];
-  uint32_t txtdt_mgi_sa;    /* start sector of the text data manager */
-  uint8_t  zero_10[40];
+  uint16_t menu_prescence_1; /* may be set to zero, or some other value, optional field*/
+  uint8_t  unknown_5[4];
+  uint16_t unknown_6; /* should be 0x01 */
+  uint8_t  zero_7[2];
+  uint16_t amg_nr_of_zones; /* may be set to 0x02*/
+  uint8_t  zero_8[2];
+  uint16_t menu_prescence_2; /* may be set to 0x03*/
+  uint8_t  zero_9[48];
   uint8_t  last_sector_audio_sys_space;
-  uint8_t  zero_11[79];
-  uint8_t  menu_prescence_3; /* zero on every disc seen so far */
+  uint8_t  zero_10[79];
+  uint8_t  menu_prescence_3; /* will be set to 0x01*/
     /* XXX lots of padding after this to complete the sector*/
 } ATTRIBUTE_PACKED amgi_mat_t;
 #define AMGI_MAT_SIZE 337U
 
-/* The ATT_SRPT (at att_srpt_sa) may have video tracks, the AOTT_SRPT (at
- * aott_srpt_sa) will not. If there are no video tracks the tables will be
- * the same */
+/* The ATT_SRPT may have video tracks while the AOTT_SRPT holds audio only. */
 
 /*this struct repeats for every audio or video track*/
 typedef struct {
@@ -919,7 +935,7 @@ typedef struct {
   uint8_t       zero_2[90];
   uint32_t      atsi_last_byte; /* last byte of sector 0, not the end of the file */
   uint8_t       zero_3[60];
-  uint32_t      vts_sa;          /* start sector of the video title set whose
+  uint32_t      vtsm_vobs;       /* start sector of the video title set whose
                                     title VOBs this ATS plays in place of AOBs
                                     of its own (VTS_SA), counted from the first
                                     sector of the AMG.  Only set on hybrid
@@ -928,7 +944,7 @@ typedef struct {
   uint32_t      atst_aobs;       /* start sector of the audio objects: within
                                     this ATS (AOTT_AOBS_SA), or of the title
                                     VOBs within the linked video title set
-                                    (VTSTT_VOBS_SA) when vts_sa is set */
+                                    (VTSTT_VOBS_SA) when VTS_SA is set */
   uint32_t      vts_ptt_srpt;    /* may be zeros */
   uint32_t      ats_pgci_ut;    /* sector */
   uint32_t      vtsm_pgci_ut;    /* may be zeros */
@@ -942,7 +958,7 @@ typedef struct {
   atsi_record_t atsi_record[ATSI_RECORD_MAX_SIZE];
   downmix_coeff_t downmix_coefficients[DOWNMIX_COEFF_MAX_SIZE];
 } ATTRIBUTE_PACKED atsi_mat_t;
-#define ATSI_MAT_SIZE 672U
+#define ATSI_MAT_SIZE 640U
 
 /* One entry per title. A title holding two audio streams of the same length,
  * a surround and a stereo mix for example, gets a primary and a secondary
@@ -968,17 +984,15 @@ typedef struct {
                                      b5-b3 which audio attribute of the ATSI_MAT
                                      applies (ATRN); b2-b0 the bit shift of
                                      channel group 2 */
-  uint8_t  prog_downmix_flags;    /* b5 down mix prohibited; b4 down mix
+  uint8_t  prog_time_attr_flags;    /* b5 down mix prohibited; b4 down mix
                                      coefficients not valid; b3-b0 which down
                                      mix coefficient table applies (DM_COEFTN) */
-  uint16_t rti_flags;             /* real time information flags, zero without RTI */
+  uint16_t reserved_1;            /* real time information flags, zero without RTI */
   uint8_t  track_number_in_title; /* the cell this program starts on, 1-based */
   uint8_t  unknown_3;             /* always 0x00 */
   uint32_t first_pts_of_track;    /* start PTS of the program's first cell, not always a title-relative timeline */
   uint32_t length_pts_of_track;   /* length of the program in PTS, the programs sum to length_pts */
-  uint32_t pause_pts_of_track;    /* pause after the program, MPEG PTS; only 0 seen */
-  uint8_t  cmi;                   /* copyright management information; only 0 seen */
-  uint8_t  reserved_2;
+  uint8_t  zero[6];               /* raw pause PTS, copyright information and padding */
 } ATTRIBUTE_PACKED atsi_track_timestamp_t;
 #define ATSI_TRACK_TIMESTAMP_SIZE 20U
 
@@ -1020,17 +1034,16 @@ typedef struct {
  */
 typedef struct {
   uint8_t  asv_number;     /* the still's number within its unit, restarting at 1 each unit */
-  uint8_t  reserved;       /* always 0x00 */
-  uint8_t  fosl_btnn;      /* number of the button selected first on a menu still */
+  uint8_t  fosl_btnn;      /* reserved byte with the original field name */
+  uint8_t  unknown_a;     /* number of the button selected first on a menu still */
   uint8_t  track_nr;       /* which track the still belongs to when programs share
                               one range, 0 when each track has its own records */
   uint32_t display_timing; /* when the still is shown, an MPEG PTS counted from the
                               start of the track. A browsable program need not set
                               it and some write the same value on every record */
-  struct ATTRIBUTE_PACKED {
-    uint8_t period : 4;    /* transition length */
-    uint8_t mode   : 4;    /* transition effect */
-  } start_effect, end_effect;
+  /* Transition length in the low nibble, effect in the high nibble. */
+  uint8_t start_transition_mode;
+  uint8_t termination_transition_mode;
 } ATTRIBUTE_PACKED asv_dlist_t;
 #define ASV_DLIST_SIZE 10U
 
@@ -1078,24 +1091,21 @@ typedef struct {
 
 /* general information for one Audio Still Video Unit */
 typedef struct {
-  uint8_t  asv_ns;         /* number of still pictures in this unit */
-  uint8_t  asvu_atrn;      /* which asvu_atr slot describes this unit's stills */
-  uint16_t first_abs_asvn; /* number of this unit's first still picture, 1-based */
-  uint32_t asvu_sa;        /* start sector of the unit, counted from the first
-                              sector of the ASVOBS (AUDIO_SV.VOB) */
+  uint8_t  p_vob_ns;           /* number of still pictures in this unit */
+  uint8_t  unknown_1;
+  uint16_t start_p_vob_number; /* number of this unit's first still picture, 1-based */
+  uint16_t zero_1;
+  uint16_t ref_start_sector;   /* base sector the unit's relative pointers count from */
 } ATTRIBUTE_PACKED asvu_gi_t;
 #define ASVU_GI_SIZE 8U
 #define ASVU_GI_MAX_SIZE 99U
 
 /**
  * Search pointer to one still picture. The still starts at sector
- * asvu_sa + offset of its unit. The top two bits are not part of the
- * address.
+ * the start of its unit plus the low 14 bits of the entry. The high
+ * two bits hold the copy control information.
  */
-typedef struct {
-  uint16_t offset : 14;
-  uint16_t cci    : 2;
-} ATTRIBUTE_PACKED asv_srpt_t;
+typedef uint16_t asv_srpt_t;
 #define ASV_SRPT_SIZE 2U
 
 /* the ASV_SRPT must fit in the two sector ASVS information */
@@ -1107,25 +1117,15 @@ typedef struct {
 typedef struct {
   char          asvs_identifier[12];   /* DVDAUDIOASVS */
   uint16_t      asvs_nr_of_asvus;      /* number of still video units in asvu_gi */
-  uint16_t      specification_version; /* 0x0012, a few discs write zero */
-  uint32_t      asvobs_sa;             /* start sector of the still picture area,
-                                          counted from the ASVS start; always 2,
-                                          right after this two sector table */
-  uint32_t      asv_ea;                /* last sector of the last still picture,
-                                          counted from the first ASVOBS sector */
-  uint16_t      asvu_atr[4];           /* still picture attributes, selected per
-                                          unit by asvu_atrn: b15-b14 compression
-                                          (1 MPEG-2), b13-b12 TV system (0
-                                          525/60, 1 625/50), b11-b10 aspect (0
-                                          4:3, 3 16:9), b9-b8 display mode,
-                                          b5-b3 source resolution; the low bits
-                                          hold the sub-picture setup: 0x00 no
-                                          streams, 0x03 one, 0x05 two */
-  uint32_t      sp_plt[16];            /* sub-picture palette, 16 colours,
-                                          0x00YYCrCb, default 0x00108080 */
+  uint16_t      specification_version; /* always 0x0012 */
+  uint16_t      zero_1;
+  uint16_t      asvu_atr;              /* unit attributes, only 0x0002 seen */
+  uint16_t      zero_2;
+  uint16_t      p_vobs_ea;             /* end of the still picture area, in sectors */
+  uint32_t      p_vobs_sp_plt[16];     /* sub-picture palette, 16 colours, default 0x00108080 */
+  uint8_t       unknown_2[8];          /* trailing 8 bytes, usually more palette words */
   asvu_gi_t     asvu_gi[ASVU_GI_MAX_SIZE]; /* size determined by asvs_nr_of_asvus */
-  asv_srpt_t   *asv_srpt;              /* one per still picture, the sum of
-                                          asv_ns over asvu_gi */
+  asv_srpt_t   *asv_srpt;              /* length is the sum of p_vob_ns over asvu_gi */
 } ATTRIBUTE_PACKED asvs_mat_t;
 #define ASVS_MAT_SIZE 888U
 
@@ -1390,7 +1390,7 @@ typedef struct  {
 #define CI_OFFSET_SIZE 4U
 
 #if PRAGMA_PACK
-#pragma pack(pop)
+#pragma pack()
 #endif
 
 

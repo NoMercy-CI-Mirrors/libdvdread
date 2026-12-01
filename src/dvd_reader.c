@@ -1348,7 +1348,7 @@ static int DVDAudioResolveLinkedVTS( dvd_reader_t *ctx, int titlenum )
   ifo = ifoOpenVTSI( ctx, titlenum );
   if( !ifo )
     return 0;
-  vts_sa = ifo->atsi_mat->vts_sa;
+  vts_sa = ifo->atsi_mat->vtsm_vobs;
   ifoClose( ifo );
   if( vts_sa == 0 )
     return 0;

@@ -994,8 +994,9 @@ static int ifoRead_SAMG(ifo_handle_t *ifofile) {
   }
  
   B2N_16(samg_mat->nr_chapters);
-  CHECK_VALUE(samg_mat->specification_version == 0x12
-              || samg_mat->specification_version == 0);
+  B2N_16(samg_mat->specification_version);
+  unsigned int version = samg_mat->specification_version & 0xff;
+  CHECK_VALUE(version == 0x12 || version == 0);
 
   samg_mat->samg_chapters = calloc(samg_mat->nr_chapters, sizeof(samg_chapter_t));
   if(!samg_mat->samg_chapters) {
@@ -1059,12 +1060,7 @@ static int ifoRead_ASVS(ifo_handle_t *ifofile){
 
   B2N_16(asvs_mat->asvs_nr_of_asvus);
   B2N_16(asvs_mat->specification_version);
-  B2N_32(asvs_mat->asvobs_sa);
-  B2N_32(asvs_mat->asv_ea);
-  for (int i = 0; i < 4; i++)
-    B2N_16(asvs_mat->asvu_atr[i]);
-  for (int i = 0; i < 16; i++)
-    B2N_32(asvs_mat->sp_plt[i]);
+  B2N_16(asvs_mat->p_vobs_ea);
 
   /* a broken disc could ask for more groups than fit */
   if(asvs_mat->asvs_nr_of_asvus > ASVU_GI_MAX_SIZE) {
@@ -1075,9 +1071,9 @@ static int ifoRead_ASVS(ifo_handle_t *ifofile){
 
   int total_nr_frames = 0;
   for (int i = 0; i < asvs_mat->asvs_nr_of_asvus; i++ ) {
-    B2N_16(asvs_mat->asvu_gi[i].first_abs_asvn);
-    B2N_32(asvs_mat->asvu_gi[i].asvu_sa);
-    total_nr_frames+=asvs_mat->asvu_gi[i].asv_ns;
+    B2N_16(asvs_mat->asvu_gi[i].start_p_vob_number);
+    B2N_16(asvs_mat->asvu_gi[i].ref_start_sector);
+    total_nr_frames += asvs_mat->asvu_gi[i].p_vob_ns;
   }
 
   if(total_nr_frames > (int)ASV_MAX_NR) {
@@ -1101,19 +1097,12 @@ static int ifoRead_ASVS(ifo_handle_t *ifofile){
     return 0;
   }
 
-  for(int i = 0; i < total_nr_frames; i++) {
-    uint16_t search_pointer;
-
-    memcpy(&search_pointer, &asvs_mat->asv_srpt[i], ASV_SRPT_SIZE);
-    B2N_16(search_pointer);
-    asvs_mat->asv_srpt[i].offset = search_pointer & 0x3fff;
-    asvs_mat->asv_srpt[i].cci = search_pointer >> 14;
-  }
+  for(int i = 0; i < total_nr_frames; i++)
+    B2N_16(asvs_mat->asv_srpt[i]);
 
   /* a few discs write zero here */
   CHECK_VALUE(asvs_mat->specification_version == 0x0012
               || asvs_mat->specification_version == 0);
-  CHECK_VALUE(asvs_mat->asvobs_sa == 2);
   return 1;
 
 }
@@ -1175,18 +1164,8 @@ static void ifoRead_TT_stillpics(struct ifo_handle_private_s *ifop,
     return;
   }
 
-  for(int j = 0; j < nr_frames; j++) {
-    uint8_t start_effect, end_effect;
-
+  for(int j = 0; j < nr_frames; j++)
     B2N_32(frames[j].display_timing);
-
-    memcpy(&start_effect, &frames[j].start_effect, 1);
-    memcpy(&end_effect, &frames[j].end_effect, 1);
-    frames[j].start_effect.period = start_effect & 0x0f;
-    frames[j].start_effect.mode = start_effect >> 4;
-    frames[j].end_effect.period = end_effect & 0x0f;
-    frames[j].end_effect.mode = end_effect >> 4;
-  }
 
   index->dlist = frames;
 }
@@ -1288,10 +1267,9 @@ int ifoRead_TT(ifo_handle_t *ifofile) {
     }
     
     for (int j = 0; j<nr_tracks; j++) {
-      B2N_16(index->atsi_track_timestamp_rows[j].rti_flags);
+      B2N_16(index->atsi_track_timestamp_rows[j].reserved_1);
       B2N_32(index->atsi_track_timestamp_rows[j].first_pts_of_track);
       B2N_32(index->atsi_track_timestamp_rows[j].length_pts_of_track);
-      B2N_32(index->atsi_track_timestamp_rows[j].pause_pts_of_track);
     }
 
     for (int j = 0; j<nr_pointer_records; j++) {
@@ -1334,12 +1312,10 @@ int ifoRead_TIF(ifo_handle_t *ifofile, int table_nr) {
   if (!ifofile->amgi_mat)
     return 0;
 
-  uint32_t sector = table_nr == 1 ? ifofile->amgi_mat->att_srpt_sa
-                                  : ifofile->amgi_mat->aott_srpt_sa;
+  struct ifo_handle_private_s *ifop = PRIV(ifofile);
+  uint32_t sector = ifop->amg_title_sectors[table_nr - 1];
   if (sector == 0 || sector > ifofile->amgi_mat->amgi_last_sector)
     return 0;
-
-  struct ifo_handle_private_s *ifop = PRIV(ifofile);
   tracks_info_table_t *tracks_info_table;
 
   tracks_info_table= calloc(1, sizeof(tracks_info_table_t));
@@ -1444,20 +1420,27 @@ static int ifoRead_AMG(ifo_handle_t *ifofile) {
   B2N_16(amgi_mat->amg_nr_of_volumes);
   B2N_16(amgi_mat->specification_version);
   B2N_16(amgi_mat->amg_this_volume_nr);
-  B2N_32(amgi_mat->amgm_vobs_sa);
-  B2N_32(amgi_mat->att_srpt_sa);
-  B2N_32(amgi_mat->aott_srpt_sa);
-  B2N_32(amgi_mat->amgm_pgci_ut_sa);
-  B2N_32(amgi_mat->txtdt_mgi_sa);
+  /* Decode the on-disc sector pointers before converting the fields in
+   * the legacy public layout, which overlap part of this table. */
+  enum { att_srpt_offset = 196, aott_srpt_offset = 200,
+         amgm_pgci_ut_offset = 204, txtdt_mgi_offset = 212 };
+  const uint8_t *raw = (const uint8_t *)amgi_mat;
+  memcpy(&ifop->amg_title_sectors[0], raw + att_srpt_offset, sizeof(uint32_t));
+  memcpy(&ifop->amg_title_sectors[1], raw + aott_srpt_offset, sizeof(uint32_t));
+  memcpy(&ifop->amgm_pgci_ut_sector, raw + amgm_pgci_ut_offset, sizeof(uint32_t));
+  memcpy(&ifop->amg_txtdt_mgi_sector, raw + txtdt_mgi_offset, sizeof(uint32_t));
+  B2N_32(ifop->amg_title_sectors[0]);
+  B2N_32(ifop->amg_title_sectors[1]);
+  B2N_32(ifop->amgm_pgci_ut_sector);
+  B2N_32(ifop->amg_txtdt_mgi_sector);
+  B2N_16(amgi_mat->amg_nr_of_zones);
   CHECK_ZERO(amgi_mat->zero_1);
   CHECK_ZERO(amgi_mat->zero_2);
   CHECK_ZERO(amgi_mat->zero_3);
   CHECK_ZERO(amgi_mat->zero_4);
   CHECK_ZERO(amgi_mat->zero_5);
   CHECK_ZERO(amgi_mat->zero_6);
-  CHECK_ZERO(amgi_mat->zero_9);
   CHECK_ZERO(amgi_mat->zero_10);
-  CHECK_ZERO(amgi_mat->zero_11);
   CHECK_VALUE(amgi_mat->specification_version == 0x0012);
 
   return 1;
@@ -2004,26 +1987,47 @@ static int ifoRead_ATS(ifo_handle_t *ifofile) {
     return 0;
   }
 
-  if(!(DVDReadBytes(ifop->file, atsi_mat, sizeof(atsi_mat_t)))) {
+  /* The disc stores 18 bytes per coefficient table. Keep the public
+   * 16-byte entries and translate the six channels they expose. */
+  enum { disc_table_size = 18 };
+  const size_t table_offset = offsetof(atsi_mat_t, downmix_coefficients);
+  uint8_t raw[offsetof(atsi_mat_t, downmix_coefficients)
+              + DOWNMIX_COEFF_MAX_SIZE * disc_table_size];
+  if(DVDReadBytes(ifop->file, raw, sizeof(raw)) != (ssize_t)sizeof(raw)) {
     free(ifofile->atsi_mat);
     ifofile->atsi_mat = NULL;
     return 0;
   }
 
+  memcpy(atsi_mat, raw, table_offset);
   if(strncmp("DVDAUDIO-ATS", atsi_mat->ats_identifier, 12) != 0) {
     free(ifofile->atsi_mat);
     ifofile->atsi_mat = NULL;
     return 0;
   }
 
-  for (int i=0; i < DOWNMIX_COEFF_MAX_SIZE; i++) {
-    CHECK_ZERO(atsi_mat->downmix_coefficients[i].zero_1);
+  for (int i = 0; i < DOWNMIX_COEFF_MAX_SIZE; i++) {
+    const uint8_t *entry = raw + table_offset + i * disc_table_size;
+    downmix_coeff_t *table = &atsi_mat->downmix_coefficients[i];
+    memcpy(&table->zero_1, entry, sizeof(table->zero_1));
+    CHECK_ZERO(table->zero_1);
+    table->Lf_left = entry[2];
+    table->Lf_right = entry[3];
+    table->Rf_left = entry[4];
+    table->Rf_right = entry[5];
+    table->C_left = entry[6];
+    table->C_right = entry[7];
+    table->Ls_left = entry[8];
+    table->Ls_right = entry[9];
+    table->Rs_left = entry[10];
+    table->Rs_right = entry[11];
+    table->LFE_left = entry[12];
+    table->LFE_right = entry[13];
   }
-  
 
   B2N_32(atsi_mat->ats_last_sector);
   B2N_32(atsi_mat->atsi_last_sector);
-  B2N_32(atsi_mat->vts_sa);
+  B2N_32(atsi_mat->vtsm_vobs);
   B2N_32(atsi_mat->atst_aobs);
   B2N_32(atsi_mat->vts_ptt_srpt);
   B2N_32(atsi_mat->atsi_last_byte);
@@ -3478,22 +3482,22 @@ static int ifoRead_AMGM_PGCI_UT(ifo_handle_t *ifofile) {
   if(ifofile->amgm_pgci_ut)
     return 1;
 
-  if(ifofile->amgi_mat->amgm_pgci_ut_sa == 0)
+  uint32_t sector = PRIV(ifofile)->amgm_pgci_ut_sector;
+  if(sector == 0)
     return 1;
 
-  return ifoRead_PGCI_UT_at(ifofile, &ifofile->amgm_pgci_ut,
-                            ifofile->amgi_mat->amgm_pgci_ut_sa);
+  return ifoRead_PGCI_UT_at(ifofile, &ifofile->amgm_pgci_ut, sector);
 }
 
 static int ifoRead_AMG_TXTDT_MGI(ifo_handle_t *ifofile) {
   if(!ifofile || !ifofile->amgi_mat)
     return 0;
 
-  if(ifofile->amgi_mat->txtdt_mgi_sa == 0)
+  uint32_t sector = PRIV(ifofile)->amg_txtdt_mgi_sector;
+  if(sector == 0)
     return 1;
 
-  return ifoRead_TXTDT_MGI_at(ifofile, &ifofile->amg_txtdt_mgi,
-                              ifofile->amgi_mat->txtdt_mgi_sa);
+  return ifoRead_TXTDT_MGI_at(ifofile, &ifofile->amg_txtdt_mgi, sector);
 }
 
 
@@ -3514,8 +3518,10 @@ void ifoFree_PGCI_UT(ifo_handle_t *ifofile) {
   if(!ifofile)
     return;
 
-  ifoFree_PGCI_UT_internal(ifofile->pgci_ut);
-  ifofile->pgci_ut = NULL;
+  pgci_ut_t **menu = ifofile->ifo_format == IFO_AUDIO
+                   ? &ifofile->amgm_pgci_ut : &ifofile->pgci_ut;
+  ifoFree_PGCI_UT_internal(*menu);
+  *menu = NULL;
 }
 
 static int ifoRead_VTS_ATTRIBUTES(ifo_handle_t *ifofile,
