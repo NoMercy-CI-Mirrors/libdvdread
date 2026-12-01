@@ -33,9 +33,21 @@
 #endif
 #endif /* _WIN32 */
 
+#include "dvdread/bitreader.h"
 #include "dvdread/dvd_reader.h"
 #include "dvdread/ifo_types.h"
 #include "logger.h"
+
+#if defined(__GNUC__) && !defined(__COVERITY__)
+
+__attribute__((error("dvdread_getbits requesting too many bits")))
+uint32_t dvdread_getbits_toomany( getbits_state_t *, size_t );
+
+/* Check bit counts used by the internal parsers at compile time. */
+# define dvdread_getbits(s,b) \
+  ((__builtin_constant_p(b) && b <= 32 && b > 0) ? (dvdread_getbits)(s,b) : dvdread_getbits_toomany(s, b))
+
+#endif
 
 #define container_of(ptr, type, member) \
     ((type *)(((char *)(ptr)) - offsetof(type, member)))

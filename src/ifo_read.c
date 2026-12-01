@@ -33,7 +33,6 @@
 #include "dvdread/ifo_read.h"
 #include "dvdread/dvd_reader.h"
 #include "dvdread_internal.h"
-#include "dvdread/bitreader.h"
 
 #define POINTER_SIZE  sizeof(void*)
 #define DVD_BLOCK_LEN 2048
