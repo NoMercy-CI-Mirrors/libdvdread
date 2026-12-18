@@ -771,37 +771,44 @@ typedef struct {
 #define VTS_ATRT_SIZE 8U
 
 /**
- * Text Data. (Incomplete)
+ * Text Data Item, either a part of the disc or a text that describes the part
+ * before it. A part without a text has no text item.
+ */
+typedef struct {
+  uint8_t  code;         /* parts: 0x01 volume or album, 0x02 title or group, 0x03 DVD-Audio track, 0x04 part of title; texts: 0x30 general, 0x38 music, 0x40 song */
+  uint8_t  zero_1;
+  uint16_t text_offset;  /* counted from the item count that precedes the items, zero for a part */
+  char     *text;        /* in the character set of the language unit, NULL for a part or when it is outside the text data */
+} ATTRIBUTE_PACKED txtdt_item_t;
+#define TXTDT_ITEM_SIZE 4U
+
+/**
+ * Text Data.
+ *
+ * The items of the disc come first, then each title or group with its parts
+ * or tracks. offsets[0] locates the items of the disc, and offsets[n] those of
+ * title n, or zero. A DVD-Audio disc has two sets of nine groups, the second
+ * one for the audio only titles. The item at offsets[n] is
+ * items[(offsets[n] - offsets[0] - 4) / TXTDT_ITEM_SIZE] for n > 0.
  */
 typedef struct {
   uint32_t last_byte;    /* offsets are relative here */
-  uint16_t offsets[100]; /* == nr_of_srpts + 1 (first is disc title) */
-#if 0
-  uint16_t unknown; /* 0x48 ?? 0x48 words (16bit) info following */
-  uint16_t zero_1;
-
-  uint8_t type_of_info; /* ?? 01 == disc, 02 == Title, 04 == Title part */
-  uint8_t unknown1;
-  uint8_t unknown2;
-  uint8_t unknown3;
-  uint8_t unknown4; /* ?? always 0x30 language?, text format? */
-  uint8_t unknown5;
-  uint16_t offset; /* from first */
-
-  char text[12]; /* ended by 0x09 */
-#endif
+  uint16_t offsets[100];
+  uint16_t nr_of_items;
+  txtdt_item_t *items;
+  char     *data;        /* holds the text of the items */
 } ATTRIBUTE_PACKED txtdt_t;
-#define TXTDT_SIZE 204U
+#define TXTDT_SIZE 206U
 
 /**
- * Text Data Language Unit. (Incomplete)
+ * Text Data Language Unit.
  */
 typedef struct {
   uint16_t lang_code;
   uint8_t  zero_1;
   uint8_t char_set;      /* 0x00 reserved Unicode, 0x01 ISO 646, 0x10 JIS Roman & JIS Kanji, 0x11 ISO 8859-1, 0x12 Shift JIS Kanji */
   uint32_t txtdt_start_byte;  /* prt, rel start of vmg_txtdt_mgi  */
-  txtdt_t  *txtdt;
+  txtdt_t  *txtdt;            /* NULL when it cannot be read */
 } ATTRIBUTE_PACKED txtdt_lu_t;
 #define TXTDT_LU_SIZE 8U
 

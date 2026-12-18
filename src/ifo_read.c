@@ -172,7 +172,8 @@ CHECK_STRUCT_SIZE(ptl_mait_t,             1, PTL_MAIT_SIZE);
 CHECK_STRUCT_SIZE(vts_attributes_t,       0, VTS_ATTRIBUTES_SIZE);
 
 CHECK_STRUCT_SIZE(vts_atrt_t,             2, VTS_ATRT_SIZE);
-CHECK_STRUCT_SIZE(txtdt_t,                0, TXTDT_SIZE);
+CHECK_STRUCT_SIZE(txtdt_item_t,           1, TXTDT_ITEM_SIZE);
+CHECK_STRUCT_SIZE(txtdt_t,                2, TXTDT_SIZE);
 CHECK_STRUCT_SIZE(txtdt_lu_t,             1, TXTDT_LU_SIZE);
 CHECK_STRUCT_SIZE(txtdt_mgi_t,            1, TXTDT_MGI_SIZE);
 CHECK_STRUCT_SIZE(vtsi_mat_t,             0, VTSI_MAT_SIZE);
@@ -3711,6 +3712,84 @@ void ifoFree_VTS_ATRT(ifo_handle_t *ifofile) {
 }
 
 
+static void ifoFree_TXTDT(txtdt_t *txtdt) {
+  if(txtdt) {
+    free(txtdt->items);
+    free(txtdt->data);
+    free(txtdt);
+  }
+}
+
+/* The offsets are 16 bits, so this holds the largest text data. */
+#define TXTDT_MAX_SIZE 0x20000U
+
+/* Splits the text data into items. Their text ends at a tab, which becomes the
+ * terminator of the string. */
+static int parse_TXTDT(txtdt_t *txtdt, uint32_t size) {
+  const uint8_t *data = (const uint8_t *)txtdt->data;
+  uint32_t base, i, nr_of_offsets;
+
+  if(size < 6)
+    return 0;
+  base = data[4] << 8 | data[5];
+  if(base < 6 || base + 4 > size)
+    return 0;
+
+  nr_of_offsets = (base - 4) / 2;
+  for(i = 0; i < nr_of_offsets && i < 100; i++)
+    txtdt->offsets[i] = data[4 + 2 * i] << 8 | data[5 + 2 * i];
+
+  txtdt->nr_of_items = data[base] << 8 | data[base + 1];
+  if(base + 4 + txtdt->nr_of_items * TXTDT_ITEM_SIZE > size)
+    return 0;
+
+  txtdt->items = calloc(txtdt->nr_of_items + 1, sizeof(txtdt_item_t));
+  if(!txtdt->items)
+    return 0;
+
+  for(i = 0; i < txtdt->nr_of_items; i++) {
+    txtdt_item_t *item = &txtdt->items[i];
+
+    memcpy(item, data + base + 4 + i * TXTDT_ITEM_SIZE, TXTDT_ITEM_SIZE);
+    B2N_16(item->text_offset);
+    if(item->text_offset >= 4 + txtdt->nr_of_items * TXTDT_ITEM_SIZE &&
+       base + item->text_offset < size)
+      item->text = txtdt->data + base + item->text_offset;
+  }
+  for(i = base + 4 + txtdt->nr_of_items * TXTDT_ITEM_SIZE; i < size; i++)
+    if(txtdt->data[i] == '\t')
+      txtdt->data[i] = '\0';
+
+  return 1;
+}
+
+static txtdt_t *ifoRead_TXTDT(ifo_handle_t *ifofile, uint32_t offset) {
+  struct ifo_handle_private_s *ifop = PRIV(ifofile);
+  txtdt_t *txtdt;
+  uint32_t last_byte;
+
+  if(!DVDFileSeek_(ifop->file, offset) ||
+     DVDReadBytes(ifop->file, &last_byte, 4) != 4)
+    return NULL;
+  B2N_32(last_byte);
+  if(last_byte >= TXTDT_MAX_SIZE)
+    return NULL;
+
+  txtdt = calloc(1, sizeof(txtdt_t));
+  if(!txtdt)
+    return NULL;
+  txtdt->last_byte = last_byte;
+  txtdt->data = calloc(1, last_byte + 2);
+
+  if(!txtdt->data || !DVDFileSeek_(ifop->file, offset) ||
+     DVDReadBytes(ifop->file, txtdt->data, last_byte + 1) != (ssize_t)last_byte + 1 ||
+     !parse_TXTDT(txtdt, last_byte + 1)) {
+    ifoFree_TXTDT(txtdt);
+    return NULL;
+  }
+  return txtdt;
+}
+
 static int ifoRead_TXTDT_MGI_at(ifo_handle_t *ifofile, txtdt_mgi_t **dest,
                                 unsigned int sector) {
   struct ifo_handle_private_s *ifop = PRIV(ifofile);
@@ -3769,6 +3848,15 @@ static int ifoRead_TXTDT_MGI_at(ifo_handle_t *ifofile, txtdt_mgi_t **dest,
   }
   free(data);
 
+  for(i = 0; i < txtdt_mgi->nr_of_language_units; i++) {
+    txtdt_lu_t *lu = &txtdt_mgi->lu[i];
+
+    if(lu->txtdt_start_byte <= txtdt_mgi->last_byte)
+      lu->txtdt = ifoRead_TXTDT(ifofile, sector * DVD_BLOCK_LEN + lu->txtdt_start_byte);
+    if(!lu->txtdt)
+      Log1(ifop->ctx, "Unable to read the text data of language unit %u.", i + 1);
+  }
+
   *dest = txtdt_mgi;
   return 1;
 }
@@ -3787,6 +3875,10 @@ int ifoRead_TXTDT_MGI(ifo_handle_t *ifofile) {
 
 static void ifoFree_TXTDT_MGI_internal(txtdt_mgi_t *txtdt_mgi) {
   if(txtdt_mgi) {
+    unsigned int i;
+
+    for(i = 0; txtdt_mgi->lu && i < txtdt_mgi->nr_of_language_units; i++)
+      ifoFree_TXTDT(txtdt_mgi->lu[i].txtdt);
     free(txtdt_mgi->lu);
     free(txtdt_mgi);
   }
