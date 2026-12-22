@@ -3343,7 +3343,7 @@ fail:
 static void ifoFree_PGCIT_internal(pgcit_t *pgcit) {
   if(pgcit && (--pgcit->ref_count <= 0)) {
     int i;
-    for(i = 0; i < pgcit->nr_of_pgci_srp; i++)
+    for(i = 0; pgcit->pgci_srp && i < pgcit->nr_of_pgci_srp; i++)
     {
       ifoFree_PGC(pgcit->pgci_srp[i].pgc);
       pgcit->pgci_srp[i].pgc = NULL;
