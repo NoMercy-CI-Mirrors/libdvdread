@@ -330,7 +330,11 @@ static int Unicodedecode( uint8_t *data, int len, char *target )
   int err = 0;
 
   if( ( data[ 0 ] == 8 ) || ( data[ 0 ] == 16 ) ) do {
-    if( data[ 0 ] == 16 ) err |= data[p++];  /* character cannot be converted to 8bit, return error */
+    if( data[ 0 ] == 16 ) {
+      if( p >= len )
+        break;
+      err |= data[p++];  /* character cannot be converted to 8bit, return error */
+    }
     if( p < len ) {
       target[ i++ ] = data[ p++ ];
     }
@@ -483,16 +487,24 @@ static int UDFFileEntry( uint8_t *data, uint8_t *FileType,
   return 0;
 }
 
-static int UDFFileIdentifier( uint8_t *data, uint8_t *FileCharacteristics,
+/* Returns the descriptor length, or 0 if the descriptor does not fit
+ * into the avail bytes left in the directory buffer. */
+static int UDFFileIdentifier( uint8_t *data, size_t avail,
+                              uint8_t *FileCharacteristics,
                               char *FileName, struct AD *FileICB )
 {
   uint8_t L_FI;
   uint16_t L_IU;
 
+  if( avail < 38 )
+    return 0;
+
   *FileCharacteristics = GETN1(18);
   L_FI = GETN1(19);
   UDFLongAD(&data[20], FileICB);
   L_IU = GETN2(36);
+  if( (size_t)38 + L_IU + L_FI > avail )
+    return 0;
   if (L_FI) {
     if (!Unicodedecode(&data[38 + L_IU], L_FI, FileName)) FileName[0] = 0;
   } else FileName[0] = '\0';
@@ -573,6 +585,7 @@ static int UDFScanDir( dvd_reader_t *ctx, struct AD Dir, char *FileName,
 
   /* Scan dir for ICB of file */
   lbnum = partition->Start + Dir.Location;
+  dir_lba = (Dir.Length + DVD_VIDEO_LB_LEN) / DVD_VIDEO_LB_LEN;
 
   if(DVDUDFCacheLevel(ctx, -1) > 0) {
     int found = 0;
@@ -581,7 +594,6 @@ static int UDFScanDir( dvd_reader_t *ctx, struct AD Dir, char *FileName,
     /* caching */
 
     if(!GetUDFCache(ctx, LBUDFCache, lbnum, &cached_dir)) {
-      dir_lba = (Dir.Length + DVD_VIDEO_LB_LEN) / DVD_VIDEO_LB_LEN;
       if((cached_dir_base = malloc(dir_lba * DVD_VIDEO_LB_LEN + 2048)) == NULL)
         return 0;
       cached_dir = (uint8_t *)(((uintptr_t)cached_dir_base & ~((uintptr_t)2047)) + 2048);
@@ -618,8 +630,12 @@ static int UDFScanDir( dvd_reader_t *ctx, struct AD Dir, char *FileName,
 
       UDFDescriptor( &cached_dir[ p ], &TagID );
       if( TagID == FileIdentifierDescriptor ) {
-        p += UDFFileIdentifier( &cached_dir[ p ], &filechar,
-                                filename, &tmpICB );
+        int fid_len = UDFFileIdentifier( &cached_dir[ p ],
+                                         (size_t)dir_lba * DVD_VIDEO_LB_LEN - p,
+                                         &filechar, filename, &tmpICB );
+        if( !fid_len )
+          break;
+        p += fid_len;
         if(cache_file_info && !in_cache) {
           uint8_t tmpFiletype;
           struct AD tmpFile;
@@ -663,8 +679,12 @@ static int UDFScanDir( dvd_reader_t *ctx, struct AD Dir, char *FileName,
     }
     UDFDescriptor( &directory[ p ], &TagID );
     if( TagID == FileIdentifierDescriptor ) {
-      p += UDFFileIdentifier( &directory[ p ], &filechar,
-                              filename, FileICB );
+      int fid_len = UDFFileIdentifier( &directory[ p ],
+                                       2 * DVD_VIDEO_LB_LEN - p,
+                                       &filechar, filename, FileICB );
+      if( !fid_len )
+        return 0;
+      p += fid_len;
       if( !strcasecmp( FileName, filename ) ) {
         return 1;
       }
