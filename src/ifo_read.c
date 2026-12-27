@@ -2420,6 +2420,7 @@ int ifoRead_TT_SRPT(ifo_handle_t *ifofile) {
   if(!(DVDReadBytes(ifop->file, tt_srpt, TT_SRPT_SIZE))) {
     Log0(ifop->ctx, "Unable to read read TT_SRPT.");
     free(tt_srpt);
+    ifofile->tt_srpt = NULL;
     return 0;
   }
 
