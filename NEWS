@@ -1,3 +1,6 @@
+libdvdread (7.1.3)
+ * security fixes
+
 libdvdread (7.1.2)
  * Support hybrid DVD-Audio/Video discs whose audio title sets play a video
    title set's VOBs, selecting CSS or CPPM decryption per file

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 project('libdvdread', 'c',
-    version: '7.1.2',
+    version: '7.1.3',
     meson_version: '>= 0.60.0',
     default_options: ['buildtype=debugoptimized',
                       'c_std=c11',
